@@ -8906,12 +8906,46 @@ information. Make sure to commit in all format-javadoc results.
 		</run-batch-test>
 	</target>
 
+	<macrodef name="report-gradle-plugin-disk-usage">
+		<attribute default="false" name="clean" />
+		<attribute name="dir" />
+		<attribute name="label" />
+
+		<sequential>
+			<exec executable="/bin/bash">
+				<arg value="-c" />
+				<arg value="echo &quot;=== DISK @{label} $(date -u +%FT%TZ)&quot;; df -k /; du -sk @{dir}/build ${user.home}/.gradle ${user.home}/.liferay ${user.home}/.m2 2&gt;/dev/null; docker system df 2&gt;/dev/null; true" />
+			</exec>
+
+			<if>
+				<equals arg1="@{clean}" arg2="true" />
+				<then>
+					<exec executable="/bin/bash">
+						<arg value="-c" />
+						<arg value="if [ -d @{dir}/build ]; then find @{dir}/build -mindepth 1 -maxdepth 1 ! -name reports ! -name test-results -exec rm -rf {} +; fi; docker container prune -f &gt;/dev/null 2&gt;&amp;1; docker image prune -af &gt;/dev/null 2&gt;&amp;1; docker builder prune -af &gt;/dev/null 2&gt;&amp;1; echo &quot;=== DISK @{label} after clean $(date -u +%FT%TZ)&quot;; df -k /; true" />
+					</exec>
+				</then>
+			</if>
+		</sequential>
+	</macrodef>
+
 	<target name="gradle-plugins-test">
 		<run-batch-test>
 			<test-action>
 				<antcall inheritAll="false" target="compile" />
 
 				<antcall inheritAll="false" target="install-portal-snapshots" />
+
+				<mkdir dir="${project.dir}/tmp" />
+
+				<touch file="${project.dir}/tmp/gradle-plugins-df.flag" />
+
+				<exec executable="/bin/bash" spawn="true">
+					<arg value="-c" />
+					<arg value="while [ -f ${project.dir}/tmp/gradle-plugins-df.flag ]; do echo &quot;$(date -u +%FT%TZ) $(df -k / | tail -n 1)&quot;; sleep 30; done &gt; ${project.dir}/tmp/gradle-plugins-df.log 2&gt;&amp;1" />
+				</exec>
+
+				<report-gradle-plugin-disk-usage dir="${project.dir}/modules/sdk" label="start" />
 
 				<if>
 					<isset property="gradle.plugins.directory.name" />
@@ -8953,22 +8987,31 @@ information. Make sure to commit in all format-javadoc results.
 
 										<basename file="@{gradle.plugin.dir}" property="gradle.plugin.dir.name" />
 
-										<if>
-											<isset property="gradle.plugins.test.excludes.globs[${gradle.plugin.dir.name}]" />
-											<then>
-												<propertycopy from="gradle.plugins.test.excludes.globs[${gradle.plugin.dir.name}]" name="gradle.plugins.test.excludes.globs" override="true" />
+										<report-gradle-plugin-disk-usage dir="@{gradle.plugin.dir}" label="before ${gradle.plugin.dir.name}" />
 
-												<gradle-execute dir="@{gradle.plugin.dir}" forcedcacheenabled="false" task="gradleTest">
-													<arg value="-Dgradle.test.enabled=true" />
-													<arg value="-PtestExcludes=${gradle.plugins.test.excludes.globs}" />
-												</gradle-execute>
-											</then>
-											<else>
-												<gradle-execute dir="@{gradle.plugin.dir}" forcedcacheenabled="false" task="gradleTest">
-													<arg value="-Dgradle.test.enabled=true" />
-												</gradle-execute>
-											</else>
-										</if>
+										<trycatch>
+											<try>
+												<if>
+													<isset property="gradle.plugins.test.excludes.globs[${gradle.plugin.dir.name}]" />
+													<then>
+														<propertycopy from="gradle.plugins.test.excludes.globs[${gradle.plugin.dir.name}]" name="gradle.plugins.test.excludes.globs" override="true" />
+
+														<gradle-execute dir="@{gradle.plugin.dir}" forcedcacheenabled="false" task="gradleTest">
+															<arg value="-Dgradle.test.enabled=true" />
+															<arg value="-PtestExcludes=${gradle.plugins.test.excludes.globs}" />
+														</gradle-execute>
+													</then>
+													<else>
+														<gradle-execute dir="@{gradle.plugin.dir}" forcedcacheenabled="false" task="gradleTest">
+															<arg value="-Dgradle.test.enabled=true" />
+														</gradle-execute>
+													</else>
+												</if>
+											</try>
+											<finally>
+												<report-gradle-plugin-disk-usage clean="true" dir="@{gradle.plugin.dir}" label="after ${gradle.plugin.dir.name}" />
+											</finally>
+										</trycatch>
 									</then>
 								</if>
 							</sequential>
@@ -8977,6 +9020,13 @@ information. Make sure to commit in all format-javadoc results.
 				</if>
 			</test-action>
 			<test-tear-down>
+				<delete failonerror="false" file="${project.dir}/tmp/gradle-plugins-df.flag" />
+
+				<exec executable="/bin/bash">
+					<arg value="-c" />
+					<arg value="echo '=== DISK SAMPLES (UTC, 1K-blocks used avail)'; cat ${project.dir}/tmp/gradle-plugins-df.log 2&gt;/dev/null; echo '=== DISK SAMPLES PEAK'; sort -k4 -n ${project.dir}/tmp/gradle-plugins-df.log 2&gt;/dev/null | tail -n 1; true" />
+				</exec>
+
 				<tar destfile="${project.dir}/tmp/gradle_plugins.tar">
 					<tarfileset
 						dir="${project.dir}/modules/sdk/gradle-plugins-maven-plugin-builder"
