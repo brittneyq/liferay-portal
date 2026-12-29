@@ -5,6 +5,7 @@ import java.util.regex.Matcher
 
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.ResolvedArtifact
+import org.gradle.api.attributes.java.TargetJvmEnvironment
 import org.gradle.util.GUtil
 
 buildscript {
@@ -45,12 +46,19 @@ apply plugin: "com.liferay.poshi.runner.resources.defaults"
 
 poshiRunner {
 	openCVVersion = "2.4.10-0.10"
+	version = "1.0.504"
 }
 
 task updateGradleCache
 task updatePoshiCore(type: ReplaceRegexTask)
 
 configurations {
+	poshiRunner {
+		attributes {
+			attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE, objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+		}
+	}
+
 	sikuliComplete
 }
 
