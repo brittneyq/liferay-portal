@@ -10,8 +10,8 @@ package com.liferay.portal.tools.service.builder;
  */
 public class ServiceBuilderException extends RuntimeException {
 
-	public ServiceBuilderException(String message) {
-		super(message);
+	public ServiceBuilderException(String errorMessage) {
+		super(errorMessage);
 	}
 
 	public ServiceBuilderException(String message, Throwable throwable) {
